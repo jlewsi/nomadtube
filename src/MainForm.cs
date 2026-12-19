@@ -161,6 +161,7 @@ namespace MpcGrabber
         private const string PlaceholderText = "Paste a YouTube (or any yt-dlp) link";
         private bool _phActive = true;
         private readonly string _startupUrl = "";
+        private readonly string _startupFile = "";
         private bool _autoDownload;
         private string _startupChannel = "";
         private FlatButton _btnPaste, _btnFetch, _btnCancel, _btnFolder, _btnChange;
@@ -210,8 +211,14 @@ namespace MpcGrabber
 
         public MainForm(string[] args)
         {
-            if (args != null && args.Length > 1 && (args[1].StartsWith("http", StringComparison.OrdinalIgnoreCase) || args[1].StartsWith("@") || args[1].IndexOf("youtube.com/", StringComparison.OrdinalIgnoreCase) >= 0))
-                _startupUrl = args[1].Trim();
+            if (args != null && args.Length > 1)
+            {
+                string first = args[1].Trim().Trim('"');
+                if (first.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) && File.Exists(first))
+                    _startupFile = first;
+                else if (first.StartsWith("http", StringComparison.OrdinalIgnoreCase) || first.StartsWith("@") || first.IndexOf("youtube.com/", StringComparison.OrdinalIgnoreCase) >= 0)
+                    _startupUrl = first;
+            }
             if (args != null && args.Length > 2 && string.Equals(args[2], "--download", StringComparison.OrdinalIgnoreCase))
                 _autoDownload = true;
 
@@ -245,14 +252,61 @@ namespace MpcGrabber
 
             Load += MainForm_Load;
             KeyDown += MainForm_KeyDown;
-            AllowDrop = true;
-            DragEnter += delegate(object s, DragEventArgs e)
+            EnableDropTargets(this);
+            FormClosing += MainForm_FormClosing;
+        }
+
+        // ---------- drag and drop ----------
+        private void EnableDropTargets(Control root)
+        {
+            root.AllowDrop = true;
+            root.DragEnter += OnDragEnterAny;
+            root.DragDrop += OnDragDropAny;
+            foreach (Control c in root.Controls) EnableDropTargets(c);
+        }
+
+        private void OnDragEnterAny(object sender, DragEventArgs e)
+        {
+            try
             {
-                if (e.Data.GetDataPresent(DataFormats.Text)) e.Effect = DragDropEffects.Copy;
-            };
-            DragDrop += delegate(object s, DragEventArgs e)
+                if (e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    if (files != null)
+                    {
+                        for (int i = 0; i < files.Length; i++)
+                        {
+                            if (files[i].EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                            {
+                                e.Effect = DragDropEffects.Copy;
+                                return;
+                            }
+                        }
+                    }
+                    e.Effect = DragDropEffects.None;
+                    return;
+                }
+                if (e.Data.GetDataPresent(DataFormats.UnicodeText) || e.Data.GetDataPresent(DataFormats.Text))
+                    e.Effect = DragDropEffects.Copy;
+            }
+            catch { }
+        }
+
+        private void OnDragDropAny(object sender, DragEventArgs e)
+        {
+            try
             {
-                string u = e.Data.GetData(DataFormats.Text) as string;
+                if (e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                    if (files != null)
+                        for (int i = 0; i < files.Length; i++)
+                            if (files[i].EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                                QueueUrlListFile(files[i]);
+                    return;
+                }
+                string u = e.Data.GetData(DataFormats.UnicodeText) as string;
+                if (string.IsNullOrWhiteSpace(u)) u = e.Data.GetData(DataFormats.Text) as string;
                 if (string.IsNullOrWhiteSpace(u)) return;
                 _phActive = false;
                 _txtUrl.ForeColor = T.Text;
@@ -261,9 +315,49 @@ namespace MpcGrabber
                 _nav.SelectedIndex = 0;
                 ShowPage(0);
                 BtnFetch_Click(null, null);
-            };
-            FormClosing += MainForm_FormClosing;
+            }
+            catch { }
         }
+
+        // A text file dropped on the window: one link per line, queue them all at the default quality.
+        private void QueueUrlListFile(string path)
+        {
+            List<string> urls = new List<string>();
+            int skipped = 0;
+            try
+            {
+                string[] lines = File.ReadAllLines(path);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i].Trim().Trim('\uFEFF');
+                    if (line.Length == 0) continue;
+                    if (!line.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !line.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    {
+                        skipped++;
+                        continue;
+                    }
+                    urls.Add(line);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Could not read " + path + ": " + ex.Message, "NomadTube", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            if (urls.Count == 0)
+            {
+                MessageBox.Show(this, "No links were found in " + Path.GetFileName(path) + ".", "NomadTube", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            FormatOption fmt = ChannelFormat();
+            for (int i = 0; i < urls.Count; i++)
+                _svc.Enqueue(urls[i], "", fmt, Store.Current.DownloadFolder);
+            _nav.SelectedIndex = 4;
+            ShowPage(4);
+            SetStatus("Queued " + urls.Count + " download" + (urls.Count == 1 ? "" : "s") + " from " + Path.GetFileName(path) +
+                (skipped > 0 ? " (" + skipped + " line" + (skipped == 1 ? "" : "s") + " skipped)" : "") + ".", T.Dim);
+        }
+
 
         // ---------- chrome ----------
         [DllImport("dwmapi.dll", PreserveSig = true)]
@@ -424,7 +518,7 @@ namespace MpcGrabber
             title.Bounds = new Rectangle(0, 0, 400, 36);
             _pageDownload.Controls.Add(title);
 
-            Label sub = MkLabel("Paste a link, choose a quality, press Download.", T.Small, T.Faint, T.Bg);
+            Label sub = MkLabel("Paste a link, choose a quality, press Download \u2014 or drop a .txt of links.", T.Small, T.Faint, T.Bg);
             sub.Bounds = new Rectangle(2, 38, 600, 18);
             _pageDownload.Controls.Add(sub);
 
@@ -1719,6 +1813,7 @@ namespace MpcGrabber
                 _txtUrl.Focus();
             }
 
+            if (_startupFile.Length > 0) QueueUrlListFile(_startupFile);
             if (_startupChannel.Length > 0)
             {
                 _chanPhActive = false;

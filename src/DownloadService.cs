@@ -250,7 +250,7 @@ namespace MpcGrabber
                 catch { }
             }
 
-            else if (subsWithVideo)
+            if (subsWithVideo)
             {
                 string basePath = TranscriptText.BaseName(outPath);
                 string sub = TranscriptText.FindSubtitle(basePath);
@@ -259,6 +259,16 @@ namespace MpcGrabber
                     TranscriptText.Convert(sub);
                     TranscriptText.DeleteSidecars(basePath);
                 }
+            }
+
+            if (job.Title == job.Url && outPath.Length > 0)
+            {
+                try
+                {
+                    string nice = Path.GetFileNameWithoutExtension(outPath);
+                    if (nice.Length > 0) job.Title = nice;
+                }
+                catch { }
             }
 
             job.OutputPath = outPath;

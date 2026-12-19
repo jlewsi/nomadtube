@@ -68,6 +68,9 @@ same folder, so the whole folder is the app. Deleting the folder removes every t
   default MP3 bitrate, cookies status, updates, yt-dlp/ffmpeg detection.
 - **Terminal look** — black background, green accents and gold highlights; green button outlines, gold
   outlines for selected controls, and a green window frame while the window is floating.
+- **Drop a text file of links** — drag a `.txt` with one link per line onto the window and every link is
+  queued at your default video quality (the transcript setting applies as usual). Blank lines are ignored, and
+  anything that is not an `http(s)` link is skipped.
 - Drag-and-drop URLs, dark title bar, single ~130 KB executable.
 
 ## Channels
@@ -113,6 +116,7 @@ timeframe — **Last 24 hr**, **7 days** or **30 days** — and press **Fetch**.
 NomadTube.exe "https://youtu.be/…"              # open with a link filled in
 NomadTube.exe "https://youtu.be/…" --download   # fetch and start immediately
 NomadTube.exe "@handle"                          # open a channel directly
+NomadTube.exe "links.txt"                        # queue every link in a text file (one per line)
 ```
 
 Handy for desktop shortcuts.
